@@ -1,0 +1,213 @@
+<!DOCTYPE html>
+<html lang="hi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Kota IIT-JEE Guide - Tony Kager</title>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+  <style>
+    * { box-sizing: border-box; user-select: none; -webkit-user-select: none; }
+    body { margin: 0; font-family: system-ui, -apple-system, sans-serif; background: #121212; color: #fff; display: flex; flex-direction: column; height: 100vh; overflow: hidden; }
+    header { background: #1e1e1e; padding: 12px 16px; display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid #333; }
+    header h1 { font-size: 16px; margin: 0; color: #fbbf24; }
+    #viewer-container { flex: 1; overflow: auto; display: flex; justify-content: center; align-items: flex-start; padding: 10px; background: #18181b; }
+    canvas { max-width: 100%; height: auto; box-shadow: 0 4px 20px rgba(0,0,0,0.6); background: #fff; }
+    footer { background: #1e1e1e; padding: 10px 16px; display: flex; justify-content: space-between; align-items: center; border-top: 1px solid #333; }
+    button { background: #2563eb; color: #fff; border: none; padding: 10px 16px; border-radius: 8px; font-weight: bold; font-size: 14px; cursor: pointer; }
+    button:disabled { background: #3f3f46; color: #71717a; }
+    #lock-modal { display: none; position: fixed; inset: 0; background: rgba(0,0,0,0.92); z-index: 999; justify-content: center; align-items: center; padding: 20px; }
+    .modal-box { background: #1f2937; padding: 24px; border-radius: 16px; width: 100%; max-width: 380px; text-align: center; border: 1px solid #374151; }
+    .modal-box h2 { margin-top: 0; color: #fbbf24; font-size: 20px; }
+    .modal-box p { color: #d1d5db; font-size: 14px; line-height: 1.5; }
+    input { width: 100%; padding: 12px; margin: 12px 0; border-radius: 8px; border: 1px solid #4b5563; background: #111827; color: #fff; font-size: 18px; text-align: center; text-transform: uppercase; letter-spacing: 2px; }
+    .whatsapp-btn { background: #16a34a; width: 100%; margin-top: 10px; display: block; text-decoration: none; color: white; padding: 12px; border-radius: 8px; font-weight: bold; }
+    .close-btn { background: transparent; color: #9ca3af; margin-top: 10px; font-size: 13px; }
+    #status-msg { font-size: 13px; margin-top: 8px; min-height: 18px; }
+    #loader { position: fixed; inset: 0; background: #121212; display: flex; flex-direction: column; justify-content: center; align-items: center; z-index: 500; }
+  </style>
+</head>
+<body oncontextmenu="return false;">
+
+<div id="loader">
+  <p style="color:#fbbf24; font-weight:bold;">किताब लोड हो रही है...</p>
+</div>
+
+<header>
+  <h1>Kota JEE Guide</h1>
+  <span id="page-info" style="font-size:13px; color:#a1a1aa;">Page 1 / --</span>
+</header>
+
+<div id="viewer-container">
+  <canvas id="pdf-canvas"></canvas>
+</div>
+
+<footer>
+  <button id="prev-btn" onclick="changePage(-1)">◀ पिछला पेज</button>
+  <button id="unlock-badge" onclick="openLockModal()" style="background:#d97706; font-size:12px;">🔓 कोड डालें</button>
+  <button id="next-btn" onclick="changePage(1)">अगला पेज ▶</button>
+</footer>
+
+<div id="lock-modal">
+  <div class="modal-box">
+    <h2>🔒 आगे के पेज लॉक हैं</h2>
+    <p>शुरुआती 10 पेज फ्री हैं। पूरी किताब अनलॉक करने के लिए अपना <b>Activation Code</b> डालें:</p>
+    <input type="text" id="code-input" placeholder="उदा: KOTA01" maxlength="12" />
+    <button onclick="verifyCode()" style="width:100%;">किताब अनलॉक करें</button>
+    <div id="status-msg"></div>
+    <a id="wa-link" class="whatsapp-btn" href="#" target="_blank">💬 WhatsApp पर कोड खरीदें (₹150)</a>
+    <button class="close-btn" onclick="closeLockModal()">वापस सैंपल पेज पर जाएं</button>
+  </div>
+</div>
+
+<script type="module">
+  import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
+  import { getFirestore, doc, getDoc, updateDoc, serverTimestamp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+
+  // यहाँ अपना WhatsApp नंबर डालें (91 के साथ)
+  const WHATSAPP_NUMBER = "918800128315";
+
+  // आपकी असली Firebase सेटिंग्स
+  const firebaseConfig = {
+    apiKey: "AIzaSyAjlFgfgHbhEqQuimD4we5NtHolyIMcoIM",
+    authDomain: "kota-ebook.firebaseapp.com",
+    projectId: "kota-ebook",
+    storageBucket: "kota-ebook.firebasestorage.app",
+    messagingSenderId: "1079934997693",
+    appId: "1:1079934997693:web:753fdf2922e4bcb5ab9304"
+  };
+
+  const app = initializeApp(firebaseConfig);
+  const db = getFirestore(app);
+
+  // यूनीक Device ID जनरेट करें
+  function getDeviceId() {
+    let id = localStorage.getItem("ebook_device_id");
+    if (!id) {
+      id = "DEV-" + Math.random().toString(36).substring(2, 10).toUpperCase() + "-" + Date.now();
+      localStorage.setItem("ebook_device_id", id);
+    }
+    return id;
+  }
+
+  const DEVICE_ID = getDeviceId();
+  let isUnlocked = localStorage.getItem("ebook_unlocked") === "true";
+
+  if (isUnlocked) {
+    document.getElementById("unlock-badge").style.display = "none";
+  }
+
+  document.getElementById("wa-link").href = `https://wa.me/${WHATSAPP_NUMBER}?text=${encodeURIComponent("नमस्ते, मुझे Kota IIT-JEE Guide ई-बुक का Activation Code चाहिए।")}`;
+
+  // PDF.js सेटअप
+  pdfjsLib.GlobalWorkerOptions.workerSrc = "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js";
+  let pdfDoc = null;
+  let currentPage = 1;
+  const FREE_PAGES = 10;
+
+  async function loadBook() {
+    try {
+      const response = await fetch("book.txt");
+      let base64Data = (await response.text()).trim();
+      if (base64Data.includes(",")) base64Data = base64Data.split(",")[1];
+      const binary = atob(base64Data);
+      const len = binary.length;
+      const bytes = new Uint8Array(len);
+      for (let i = 0; i < len; i++) bytes[i] = binary.charCodeAt(i);
+
+      pdfDoc = await pdfjsLib.getDocument({ data: bytes }).promise;
+      document.getElementById("loader").style.display = "none";
+      renderPage(currentPage);
+    } catch (err) {
+      document.getElementById("loader").innerHTML = "<p style='color:#ef4444;padding:20px;text-align:center;'>किताब लोड करने में त्रुटि हुई। कृपया इंटरनेट या book.txt जांचें।</p>";
+    }
+  }
+
+  async function renderPage(num) {
+    if (!isUnlocked && num > FREE_PAGES) {
+      openLockModal();
+      return;
+    }
+    currentPage = num;
+    const page = await pdfDoc.getPage(num);
+    const canvas = document.getElementById("pdf-canvas");
+    const ctx = canvas.getContext("2d");
+    const viewport = page.getViewport({ scale: 1.8 });
+    canvas.height = viewport.height;
+    canvas.width = viewport.width;
+
+    await page.render({ canvasContext: ctx, viewport: viewport }).promise;
+    document.getElementById("page-info").textContent = `Page ${currentPage} / ${pdfDoc.numPages}`;
+    document.getElementById("prev-btn").disabled = currentPage <= 1;
+    document.getElementById("next-btn").disabled = currentPage >= pdfDoc.numPages;
+    document.getElementById("viewer-container").scrollTop = 0;
+  }
+
+  window.changePage = function(delta) {
+    const next = currentPage + delta;
+    if (next >= 1 && next <= pdfDoc.numPages) {
+      renderPage(next);
+    }
+  };
+
+  window.openLockModal = function() {
+    document.getElementById("lock-modal").style.display = "flex";
+  };
+
+  window.closeLockModal = function() {
+    document.getElementById("lock-modal").style.display = "none";
+  };
+
+  window.verifyCode = async function() {
+    const code = document.getElementById("code-input").value.trim().toUpperCase();
+    const status = document.getElementById("status-msg");
+    if (!code) {
+      status.style.color = "#f87171";
+      status.textContent = "कृपया कोड डालें।";
+      return;
+    }
+    status.style.color = "#fbbf24";
+    status.textContent = "कोड चेक हो रहा है...";
+
+    try {
+      const codeRef = doc(db, "activation_codes", code);
+      const snap = await getDoc(codeRef);
+
+      if (!snap.exists()) {
+        status.style.color = "#f87171";
+        status.textContent = "❌ गलत कोड! कृपया सही कोड डालें।";
+        return;
+      }
+
+      const data = snap.data();
+      if (!data.isUsed) {
+        await updateDoc(codeRef, {
+          isUsed: true,
+          deviceId: DEVICE_ID,
+          activatedAt: serverTimestamp()
+        });
+        unlockSuccess();
+      } else if (data.deviceId === DEVICE_ID) {
+        unlockSuccess();
+      } else {
+        status.style.color = "#f87171";
+        status.textContent = "⛔ यह कोड पहले ही किसी दूसरे फ़ोन में इस्तेमाल हो चुका है!";
+      }
+    } catch (e) {
+      status.style.color = "#f87171";
+      status.textContent = "नेटवर्क त्रुटि! इंटरनेट चालू रखें।";
+    }
+  };
+
+  function unlockSuccess() {
+    isUnlocked = true;
+    localStorage.setItem("ebook_unlocked", "true");
+    document.getElementById("unlock-badge").style.display = "none";
+    closeLockModal();
+    alert("✅ बधाई हो! पूरी किताब अनलॉक हो गई है।");
+    renderPage(currentPage > FREE_PAGES ? currentPage : FREE_PAGES + 1);
+  }
+
+  loadBook();
+</script>
+</body>
+</html>
